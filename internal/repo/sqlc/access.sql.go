@@ -11,6 +11,37 @@ import (
 	"github.com/google/uuid"
 )
 
+const activeMembers = `-- name: ActiveMembers :many
+SELECT principal_id FROM memberships
+WHERE organization_id=$1 AND enabled AND principal_id=ANY($2::uuid[])
+ORDER BY principal_id
+`
+
+type ActiveMembersParams struct {
+	OrganizationID uuid.UUID   `json:"organization_id"`
+	Ids            []uuid.UUID `json:"ids"`
+}
+
+func (q *Queries) ActiveMembers(ctx context.Context, arg ActiveMembersParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, activeMembers, arg.OrganizationID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var principal_id uuid.UUID
+		if err := rows.Scan(&principal_id); err != nil {
+			return nil, err
+		}
+		items = append(items, principal_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const assignments = `-- name: Assignments :many
 SELECT b.id, b.organization_id, b.principal_id, b.role_id, b.resource_type, b.resource_id,r.permissions FROM bindings b
 JOIN roles r ON r.organization_id=b.organization_id AND r.id=b.role_id
@@ -167,28 +198,6 @@ func (q *Queries) DeleteRole(ctx context.Context, arg DeleteRoleParams) error {
 	return err
 }
 
-const findPrincipal = `-- name: FindPrincipal :one
-SELECT id, identity_source, external_subject, kind, enabled FROM principals WHERE identity_source=$1 AND external_subject=$2
-`
-
-type FindPrincipalParams struct {
-	IdentitySource  string `json:"identity_source"`
-	ExternalSubject string `json:"external_subject"`
-}
-
-func (q *Queries) FindPrincipal(ctx context.Context, arg FindPrincipalParams) (Principal, error) {
-	row := q.db.QueryRow(ctx, findPrincipal, arg.IdentitySource, arg.ExternalSubject)
-	var i Principal
-	err := row.Scan(
-		&i.ID,
-		&i.IdentitySource,
-		&i.ExternalSubject,
-		&i.Kind,
-		&i.Enabled,
-	)
-	return i, err
-}
-
 const getOrg = `-- name: GetOrg :one
 SELECT id, name FROM organizations WHERE id=$1
 `
@@ -204,8 +213,7 @@ const grants = `-- name: Grants :many
 SELECT b.id, b.organization_id, b.principal_id, b.role_id, b.resource_type, b.resource_id,r.permissions FROM bindings b
 JOIN roles r ON r.organization_id=b.organization_id AND r.id=b.role_id
 JOIN memberships m ON m.organization_id=b.organization_id AND m.principal_id=b.principal_id
-JOIN principals p ON p.id=b.principal_id
-WHERE b.organization_id=$1 AND b.principal_id=$2 AND m.enabled AND p.enabled ORDER BY b.id
+WHERE b.organization_id=$1 AND b.principal_id=$2 AND m.enabled ORDER BY b.id
 `
 
 type GrantsParams struct {
@@ -269,8 +277,8 @@ func (q *Queries) HasBindings(ctx context.Context, arg HasBindingsParams) (bool,
 
 const hasOtherOwner = `-- name: HasOtherOwner :one
 SELECT EXISTS(SELECT 1 FROM bindings b JOIN roles r ON r.id=b.role_id
- JOIN principals p ON p.id=b.principal_id JOIN memberships m ON m.organization_id=b.organization_id AND m.principal_id=p.id
- WHERE b.organization_id=$1 AND b.principal_id<>$2 AND p.enabled AND m.enabled AND r.system_role AND r.name='owner')
+ JOIN memberships m ON m.organization_id=b.organization_id AND m.principal_id=b.principal_id
+ WHERE b.organization_id=$1 AND b.principal_id<>$2 AND m.enabled AND r.system_role AND r.name='owner')
 `
 
 type HasOtherOwnerParams struct {
@@ -345,30 +353,6 @@ func (q *Queries) InsertOrg(ctx context.Context, name string) (Organization, err
 	return i, err
 }
 
-const insertPrincipal = `-- name: InsertPrincipal :one
-INSERT INTO principals(identity_source, external_subject, kind) VALUES ($1,$2,$3)
-ON CONFLICT (identity_source,external_subject) DO NOTHING RETURNING id, identity_source, external_subject, kind, enabled
-`
-
-type InsertPrincipalParams struct {
-	IdentitySource  string `json:"identity_source"`
-	ExternalSubject string `json:"external_subject"`
-	Kind            string `json:"kind"`
-}
-
-func (q *Queries) InsertPrincipal(ctx context.Context, arg InsertPrincipalParams) (Principal, error) {
-	row := q.db.QueryRow(ctx, insertPrincipal, arg.IdentitySource, arg.ExternalSubject, arg.Kind)
-	var i Principal
-	err := row.Scan(
-		&i.ID,
-		&i.IdentitySource,
-		&i.ExternalSubject,
-		&i.Kind,
-		&i.Enabled,
-	)
-	return i, err
-}
-
 const insertRole = `-- name: InsertRole :one
 INSERT INTO roles(organization_id,name,permissions,system_role) VALUES ($1,$2,$3,$4) RETURNING id, organization_id, name, permissions, system_role
 `
@@ -426,101 +410,43 @@ func (q *Queries) LockOrg(ctx context.Context, id uuid.UUID) (Organization, erro
 	return i, err
 }
 
-const lockPrincipal = `-- name: LockPrincipal :one
-SELECT id, identity_source, external_subject, kind, enabled FROM principals WHERE id=$1 FOR SHARE
-`
-
-func (q *Queries) LockPrincipal(ctx context.Context, id uuid.UUID) (Principal, error) {
-	row := q.db.QueryRow(ctx, lockPrincipal, id)
-	var i Principal
-	err := row.Scan(
-		&i.ID,
-		&i.IdentitySource,
-		&i.ExternalSubject,
-		&i.Kind,
-		&i.Enabled,
-	)
-	return i, err
-}
-
 const member = `-- name: Member :one
-SELECT p.id, p.identity_source, p.external_subject, p.kind, p.enabled, m.enabled AS membership_enabled FROM memberships m JOIN principals p ON p.id=m.principal_id
-WHERE m.organization_id=$1 AND p.id=$2
+SELECT organization_id, principal_id, enabled FROM memberships WHERE organization_id=$1 AND principal_id=$2
 `
 
 type MemberParams struct {
 	OrganizationID uuid.UUID `json:"organization_id"`
-	ID             uuid.UUID `json:"id"`
+	PrincipalID    uuid.UUID `json:"principal_id"`
 }
 
-type MemberRow struct {
-	ID                uuid.UUID `json:"id"`
-	IdentitySource    string    `json:"identity_source"`
-	ExternalSubject   string    `json:"external_subject"`
-	Kind              string    `json:"kind"`
-	Enabled           bool      `json:"enabled"`
-	MembershipEnabled bool      `json:"membership_enabled"`
-}
-
-func (q *Queries) Member(ctx context.Context, arg MemberParams) (MemberRow, error) {
-	row := q.db.QueryRow(ctx, member, arg.OrganizationID, arg.ID)
-	var i MemberRow
-	err := row.Scan(
-		&i.ID,
-		&i.IdentitySource,
-		&i.ExternalSubject,
-		&i.Kind,
-		&i.Enabled,
-		&i.MembershipEnabled,
-	)
+func (q *Queries) Member(ctx context.Context, arg MemberParams) (Membership, error) {
+	row := q.db.QueryRow(ctx, member, arg.OrganizationID, arg.PrincipalID)
+	var i Membership
+	err := row.Scan(&i.OrganizationID, &i.PrincipalID, &i.Enabled)
 	return i, err
 }
 
 const members = `-- name: Members :many
-SELECT p.id, p.identity_source, p.external_subject, p.kind, p.enabled, m.enabled AS membership_enabled FROM memberships m JOIN principals p ON p.id=m.principal_id
-WHERE m.organization_id=$1
-AND (strpos(lower(p.external_subject),lower($2::text))>0 OR p.id::text=$2::text)
-ORDER BY p.id LIMIT $4 OFFSET $3
+SELECT organization_id, principal_id, enabled FROM memberships WHERE organization_id=$1
+ORDER BY principal_id LIMIT $3 OFFSET $2
 `
 
 type MembersParams struct {
 	OrganizationID uuid.UUID `json:"organization_id"`
-	Query          string    `json:"query"`
 	PageOffset     int32     `json:"page_offset"`
 	PageSize       int32     `json:"page_size"`
 }
 
-type MembersRow struct {
-	ID                uuid.UUID `json:"id"`
-	IdentitySource    string    `json:"identity_source"`
-	ExternalSubject   string    `json:"external_subject"`
-	Kind              string    `json:"kind"`
-	Enabled           bool      `json:"enabled"`
-	MembershipEnabled bool      `json:"membership_enabled"`
-}
-
-func (q *Queries) Members(ctx context.Context, arg MembersParams) ([]MembersRow, error) {
-	rows, err := q.db.Query(ctx, members,
-		arg.OrganizationID,
-		arg.Query,
-		arg.PageOffset,
-		arg.PageSize,
-	)
+func (q *Queries) Members(ctx context.Context, arg MembersParams) ([]Membership, error) {
+	rows, err := q.db.Query(ctx, members, arg.OrganizationID, arg.PageOffset, arg.PageSize)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []MembersRow{}
+	items := []Membership{}
 	for rows.Next() {
-		var i MembersRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.IdentitySource,
-			&i.ExternalSubject,
-			&i.Kind,
-			&i.Enabled,
-			&i.MembershipEnabled,
-		); err != nil {
+		var i Membership
+		if err := rows.Scan(&i.OrganizationID, &i.PrincipalID, &i.Enabled); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -533,16 +459,15 @@ func (q *Queries) Members(ctx context.Context, arg MembersParams) ([]MembersRow,
 
 const orgs = `-- name: Orgs :many
 SELECT o.id, o.name FROM organizations o JOIN memberships m ON o.id=m.organization_id
-JOIN principals p ON p.id=m.principal_id
-WHERE p.id=$1 AND p.enabled AND m.enabled AND EXISTS (
+WHERE m.principal_id=$1 AND m.enabled AND EXISTS (
     SELECT 1 FROM bindings b JOIN roles r ON r.id=b.role_id
-    WHERE b.organization_id=o.id AND b.principal_id=p.id AND b.resource_type='organization'
+    WHERE b.organization_id=o.id AND b.principal_id=m.principal_id AND b.resource_type='organization'
         AND 'organization.read'=ANY(r.permissions)
 ) ORDER BY o.id
 `
 
-func (q *Queries) Orgs(ctx context.Context, id uuid.UUID) ([]Organization, error) {
-	rows, err := q.db.Query(ctx, orgs, id)
+func (q *Queries) Orgs(ctx context.Context, principalID uuid.UUID) ([]Organization, error) {
+	rows, err := q.db.Query(ctx, orgs, principalID)
 	if err != nil {
 		return nil, err
 	}
@@ -636,28 +561,6 @@ func (q *Queries) SetMember(ctx context.Context, arg SetMemberParams) (Membershi
 	row := q.db.QueryRow(ctx, setMember, arg.OrganizationID, arg.PrincipalID, arg.Enabled)
 	var i Membership
 	err := row.Scan(&i.OrganizationID, &i.PrincipalID, &i.Enabled)
-	return i, err
-}
-
-const setPrincipal = `-- name: SetPrincipal :one
-UPDATE principals SET enabled=$2 WHERE id=$1 RETURNING id, identity_source, external_subject, kind, enabled
-`
-
-type SetPrincipalParams struct {
-	ID      uuid.UUID `json:"id"`
-	Enabled bool      `json:"enabled"`
-}
-
-func (q *Queries) SetPrincipal(ctx context.Context, arg SetPrincipalParams) (Principal, error) {
-	row := q.db.QueryRow(ctx, setPrincipal, arg.ID, arg.Enabled)
-	var i Principal
-	err := row.Scan(
-		&i.ID,
-		&i.IdentitySource,
-		&i.ExternalSubject,
-		&i.Kind,
-		&i.Enabled,
-	)
 	return i, err
 }
 

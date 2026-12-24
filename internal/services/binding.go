@@ -47,7 +47,7 @@ func (s *Service) authorizeBinding(
 			return apperrors.ErrDenied
 		}
 	} else {
-		if actor.ResourceType != resource.Type || !s.policy.Types[resource.Type] {
+		if actor.ResourceType != resource.Type || len(s.policy.Types[resource.Type]) == 0 {
 			return apperrors.ErrDenied
 		}
 		if !g.Allows(org, core.OrgResource(org), core.OrgOwner) &&
@@ -83,7 +83,7 @@ func (s *Service) authorizeBinding(
 	if err != nil {
 		return err
 	}
-	if !member.Enabled || !member.MembershipEnabled {
+	if !member.Enabled {
 		return apperrors.ErrDenied
 	}
 	return nil

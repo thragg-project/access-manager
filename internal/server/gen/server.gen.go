@@ -15,9 +15,6 @@ import (
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 
-	// (GET /me)
-	GetMe(ctx echo.Context) error
-
 	// (GET /organizations)
 	ListOrganizations(ctx echo.Context) error
 
@@ -83,26 +80,11 @@ type ServerInterface interface {
 
 	// (GET /permissions)
 	ListPermissions(ctx echo.Context) error
-
-	// (POST /principals)
-	RegisterPrincipal(ctx echo.Context) error
-
-	// (PATCH /principals/{principalId})
-	SetPrincipal(ctx echo.Context, principalId openapi_types.UUID) error
 }
 
 // ServerInterfaceWrapper converts echo contexts to parameters.
 type ServerInterfaceWrapper struct {
 	Handler ServerInterface
-}
-
-// GetMe converts echo context to params.
-func (w *ServerInterfaceWrapper) GetMe(ctx echo.Context) error {
-	var err error
-
-	// Invoke the callback with all the unmarshaled arguments
-	err = w.Handler.GetMe(ctx)
-	return err
 }
 
 // ListOrganizations converts echo context to params.
@@ -288,13 +270,6 @@ func (w *ServerInterfaceWrapper) ListMembers(ctx echo.Context) error {
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params ListMembersParams
-	// ------------- Optional query parameter "q" -------------
-
-	err = runtime.BindQueryParameter("form", true, false, "q", ctx.QueryParams(), &params.Q)
-	if err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter q: %s", err))
-	}
-
 	// ------------- Optional query parameter "limit" -------------
 
 	err = runtime.BindQueryParameter("form", true, false, "limit", ctx.QueryParams(), &params.Limit)
@@ -539,31 +514,6 @@ func (w *ServerInterfaceWrapper) ListPermissions(ctx echo.Context) error {
 	return err
 }
 
-// RegisterPrincipal converts echo context to params.
-func (w *ServerInterfaceWrapper) RegisterPrincipal(ctx echo.Context) error {
-	var err error
-
-	// Invoke the callback with all the unmarshaled arguments
-	err = w.Handler.RegisterPrincipal(ctx)
-	return err
-}
-
-// SetPrincipal converts echo context to params.
-func (w *ServerInterfaceWrapper) SetPrincipal(ctx echo.Context) error {
-	var err error
-	// ------------- Path parameter "principalId" -------------
-	var principalId openapi_types.UUID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "principalId", ctx.Param("principalId"), &principalId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter principalId: %s", err))
-	}
-
-	// Invoke the callback with all the unmarshaled arguments
-	err = w.Handler.SetPrincipal(ctx, principalId)
-	return err
-}
-
 // This is a simple interface which specifies echo.Route addition functions which
 // are present on both echo.Echo and echo.Group, since we want to allow using
 // either of them for path registration
@@ -592,7 +542,6 @@ func RegisterHandlersWithBaseURL(router EchoRouter, si ServerInterface, baseURL 
 		Handler: si,
 	}
 
-	router.GET(baseURL+"/me", wrapper.GetMe)
 	router.GET(baseURL+"/organizations", wrapper.ListOrganizations)
 	router.POST(baseURL+"/organizations", wrapper.CreateOrganization)
 	router.DELETE(baseURL+"/organizations/:organizationId", wrapper.DeleteOrganization)
@@ -615,7 +564,5 @@ func RegisterHandlersWithBaseURL(router EchoRouter, si ServerInterface, baseURL 
 	router.GET(baseURL+"/organizations/:organizationId/roles/:roleId", wrapper.GetRole)
 	router.PUT(baseURL+"/organizations/:organizationId/roles/:roleId", wrapper.UpdateRole)
 	router.GET(baseURL+"/permissions", wrapper.ListPermissions)
-	router.POST(baseURL+"/principals", wrapper.RegisterPrincipal)
-	router.PATCH(baseURL+"/principals/:principalId", wrapper.SetPrincipal)
 
 }

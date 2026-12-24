@@ -1,9 +1,10 @@
+//go:build integration
+
 package integration
 
 import (
 	"errors"
 	"slices"
-	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -13,98 +14,10 @@ import (
 	"github.com/thragg-project/access-manager/internal/services"
 )
 
-func TestProvisioning(t *testing.T) {
-	s, db := setup(t)
-	ctx := t.Context()
-	user := core.Identity{IdentitySource: "test", ExternalSubject: "first", Kind: "human"}
-	const N = 32
-	var wg sync.WaitGroup
-	var subjects [N]core.Principal
-	for i := range N {
-		wg.Go(func() {
-			p, err := s.Resolve(ctx, user)
-			if err != nil {
-				t.Error(err)
-			}
-			subjects[i] = p
-		})
-	}
-	wg.Wait()
-	p := subjects[0]
-	for _, v := range subjects {
-		if v.ID != p.ID || !v.Enabled {
-			t.Fatalf("inconsistent concurrent JIT: %+v", v)
-		}
-	}
-	var n, events int
-	must(t, db.QueryRow(ctx, `SELECT (SELECT count(*) FROM principals), count(*) FROM outbox
- WHERE aggregate_type='principal' AND event_type='created' AND aggregate_id=$1
- AND (payload #>> '{}')::jsonb->>'principal_id'=$1 AND published_at IS NULL`, p.ID.String()).Scan(&n, &events))
-	if n != 1 || events != 1 {
-		t.Fatalf("principals=%d events=%d", n, events)
-	}
-	if _, err := s.CreateOrganization(ctx, p.ID, "no"); !errors.Is(err, apperrors.ErrDenied) {
-		t.Fatal(err)
-	}
-	admin, err := s.Resolve(ctx, adminIdentity)
-	must(t, err)
-	machine := core.Identity{IdentitySource: "test", ExternalSubject: "robot", Kind: "machine"}
-	if _, err = s.Register(ctx, p.ID, machine); !errors.Is(err, apperrors.ErrDenied) {
-		t.Fatal(err)
-	}
-	bot, err := s.Register(ctx, admin.ID, machine)
-	must(t, err)
-	got, err := s.Resolve(ctx, machine)
-	must(t, err)
-	if bot.ID != got.ID {
-		t.Fatal("JIT did not reuse pre-registered principal")
-	}
-	must(t, db.QueryRow(ctx, "SELECT count(*) FROM outbox").Scan(&events))
-	if events != 2 {
-		t.Fatalf("got %d events, expected only two humans", events)
-	}
-	machine.Kind = "human"
-	if _, err = s.Resolve(ctx, machine); !errors.Is(err, apperrors.ErrDenied) {
-		t.Fatal("kind change accepted")
-	}
-	_, err = s.SetPrincipal(ctx, admin.ID, p.ID, false)
-	must(t, err)
-	if _, err = s.Resolve(ctx, user); !errors.Is(err, apperrors.ErrDenied) {
-		t.Fatal("JIT re-enabled principal")
-	}
-	user.IdentitySource = "second"
-	other, err := s.Resolve(ctx, user)
-	must(t, err)
-	if other.ID == p.ID {
-		t.Fatal("identity sources mixed")
-	}
-	_, err = db.Exec(ctx, "DROP TABLE outbox")
-	must(t, err)
-	user.ExternalSubject = "rollback"
-	if _, err = s.Resolve(ctx, user); err == nil {
-		t.Fatal("outbox failure ignored")
-	}
-	must(
-		t,
-		db.QueryRow(ctx, "SELECT count(*) FROM principals WHERE external_subject='rollback'").
-			Scan(&n),
-	)
-	if n != 0 {
-		t.Fatal("principal committed without event")
-	}
-}
-
 func TestAuthorization(t *testing.T) {
 	s, db := setup(t)
 	ctx := t.Context()
-	admin, err := s.Resolve(ctx, adminIdentity)
-	must(t, err)
-	bot, err := s.Resolve(
-		ctx,
-		core.Identity{IdentitySource: "test", ExternalSubject: "robot", Kind: "machine"},
-	)
-	must(t, err)
-	a, u := admin.ID, bot.ID
+	a, u := adminID, uuid.New()
 	first, err := s.CreateOrganization(ctx, a, "first")
 	must(t, err)
 	org := first.ID
@@ -146,13 +59,36 @@ func TestAuthorization(t *testing.T) {
 	_, err = s.AddMember(ctx, a, other.ID, u)
 	must(t, err)
 	expect(c, false)
-	if _, err = s.Members(ctx, u, org, "", 10, 0); !errors.Is(err, apperrors.ErrDenied) {
+	if _, err = s.Members(ctx, u, org, 10, 0); !errors.Is(err, apperrors.ErrDenied) {
 		t.Fatal(err)
 	}
-	found, err := s.Members(ctx, a, org, "rob", 1, 0)
+	found, err := s.Members(ctx, a, org, 10, 0)
 	must(t, err)
-	if len(found) != 1 || found[0].ID != u {
+	if len(found) != 2 {
 		t.Fatal(found)
+	}
+	filtered, err := s.FilterMembers(
+		ctx,
+		a,
+		org,
+		"organization.directory.query",
+		[]uuid.UUID{u, uuid.New()},
+	)
+	must(t, err)
+	if !slices.Equal(filtered, []uuid.UUID{u}) {
+		t.Fatal(filtered)
+	}
+	if _, err = s.FilterMembers(
+		ctx,
+		u,
+		org,
+		"organization.directory.query",
+		[]uuid.UUID{a},
+	); !errors.Is(
+		err,
+		apperrors.ErrDenied,
+	) {
+		t.Fatal(err)
 	}
 	b := core.Binding{
 		OrganizationID: org,
@@ -202,11 +138,6 @@ func TestAuthorization(t *testing.T) {
 	if !slices.Equal(batch, []bool{true, false, true}) {
 		t.Fatal(batch)
 	}
-	_, err = s.SetPrincipal(ctx, a, u, false)
-	must(t, err)
-	expect(c, false)
-	_, err = s.SetPrincipal(ctx, a, u, true)
-	must(t, err)
 	_, err = s.SetMember(ctx, a, org, u, false)
 	must(t, err)
 	expect(c, false)
@@ -320,47 +251,41 @@ func TestAuthorization(t *testing.T) {
 func TestRoleChangesCannotBypassBindingAuthority(t *testing.T) {
 	s, _ := setup(t)
 	ctx := t.Context()
-	admin, err := s.Resolve(ctx, adminIdentity)
+	admin, user := adminID, uuid.New()
+	org, err := s.CreateOrganization(ctx, admin, "example")
 	must(t, err)
-	user, err := s.Resolve(
-		ctx,
-		core.Identity{IdentitySource: "test", ExternalSubject: "limited", Kind: "human"},
-	)
-	must(t, err)
-	org, err := s.CreateOrganization(ctx, admin.ID, "example")
-	must(t, err)
-	_, err = s.AddMember(ctx, admin.ID, org.ID, user.ID)
+	_, err = s.AddMember(ctx, admin, org.ID, user)
 	must(t, err)
 	definition := core.Role{
 		OrganizationID: org.ID,
 		Name:           "designer",
 		Permissions:    []string{core.RolesManage, core.OrgRead},
 	}
-	role, err := s.SaveRole(ctx, admin.ID, definition, true)
+	role, err := s.SaveRole(ctx, admin, definition, true)
 	must(t, err)
 	_, err = s.CreateBinding(
 		ctx,
-		services.BindingActor{ID: admin.ID},
+		services.BindingActor{ID: admin},
 		core.Binding{
 			OrganizationID: org.ID,
 			RoleID:         role.ID,
-			PrincipalID:    user.ID,
+			PrincipalID:    user,
 			ResourceType:   core.Org,
 			ResourceID:     org.ID.String(),
 		},
 	)
 	must(t, err)
 	role.Permissions = []string{core.OrgRead}
-	if _, err = s.SaveRole(ctx, user.ID, role, false); !errors.Is(err, apperrors.ErrDenied) {
+	if _, err = s.SaveRole(ctx, user, role, false); !errors.Is(err, apperrors.ErrDenied) {
 		t.Fatal("designer changed an assigned role", err)
 	}
-	_, err = s.SaveRole(ctx, admin.ID, role, false)
+	_, err = s.SaveRole(ctx, admin, role, false)
 	must(t, err)
 	result, err := s.Check(
 		ctx,
 		core.Check{
 			OrganizationID: org.ID,
-			PrincipalID:    user.ID,
+			PrincipalID:    user,
 			Resource:       core.OrgResource(org.ID),
 			Permission:     core.RolesManage,
 		},
@@ -369,4 +294,34 @@ func TestRoleChangesCannotBypassBindingAuthority(t *testing.T) {
 	if result {
 		t.Fatal("obsolete role permissions still active")
 	}
+}
+
+func TestDirectoryFilterTracksMembership(t *testing.T) {
+	s, _ := setup(t)
+	ctx := t.Context()
+	org, err := s.CreateOrganization(ctx, adminID, "Directory")
+	must(t, err)
+	who := uuid.New()
+	_, err = s.AddMember(ctx, adminID, org.ID, who)
+	must(t, err)
+	check := func(want int) {
+		t.Helper()
+		got, err := s.FilterMembers(
+			ctx,
+			adminID,
+			org.ID,
+			"organization.directory.query",
+			[]uuid.UUID{who, who, uuid.New()},
+		)
+		must(t, err)
+		if len(got) != want {
+			t.Fatalf("filtered %v; expected %d", got, want)
+		}
+	}
+	check(1)
+	_, err = s.SetMember(ctx, adminID, org.ID, who, false)
+	must(t, err)
+	check(0)
+	must(t, s.RemoveMember(ctx, adminID, org.ID, who))
+	check(0)
 }

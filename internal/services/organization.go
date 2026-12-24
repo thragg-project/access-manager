@@ -16,8 +16,8 @@ func (s *Service) CreateOrganization(
 	name string,
 ) (core.Organization, error) {
 	var org core.Organization
-	err := s.asActor(ctx, actor, func(ctx context.Context, a core.Principal) error {
-		if !s.admin(a) && !s.policy.AllowOrganizationCreation {
+	err := s.asActor(ctx, actor, func(ctx context.Context) error {
+		if actor != s.policy.Admin && !s.policy.AllowOrganizationCreation {
 			return apperrors.ErrDenied
 		}
 		var err error
@@ -100,24 +100,39 @@ func (s *Service) DeleteOrganization(ctx context.Context, actor, org uuid.UUID) 
 	)
 }
 
+// FilterMembers returns only active members, never identities outside the organization.
+func (s *Service) FilterMembers(
+	ctx context.Context,
+	actor, org uuid.UUID,
+	permission string,
+	ids []uuid.UUID,
+) ([]uuid.UUID, error) {
+	if !s.policy.Types.Known(core.Org, permission) || len(ids) > 100 {
+		return nil, apperrors.ErrDenied
+	}
+	if err := s.require(ctx, actor, org, permission); err != nil {
+		return nil, err
+	}
+	return s.repo.ActiveMembers(ctx, org, ids)
+}
+
 func (s *Service) Members(
 	ctx context.Context,
 	actor, org uuid.UUID,
-	q string,
 	limit, offset int32,
-) ([]core.Member, error) {
+) ([]core.Membership, error) {
 	if err := s.require(ctx, actor, org, core.MembersRead); err != nil {
 		return nil, err
 	}
 	if limit < 1 || limit > 100 || offset < 0 {
 		return nil, apperrors.ErrInvalidArgument
 	}
-	return s.repo.Members(ctx, org, q, limit, offset)
+	return s.repo.Members(ctx, org, limit, offset)
 }
 
-func (s *Service) Member(ctx context.Context, actor, org, id uuid.UUID) (core.Member, error) {
+func (s *Service) Member(ctx context.Context, actor, org, id uuid.UUID) (core.Membership, error) {
 	if err := s.require(ctx, actor, org, core.MembersRead); err != nil {
-		return core.Member{}, err
+		return core.Membership{}, err
 	}
 	return s.repo.Member(ctx, org, id)
 }
@@ -228,13 +243,13 @@ func (s *Service) Assignments(ctx context.Context, actor, org, id uuid.UUID) ([]
 	if err != nil {
 		return nil, err
 	}
-	if actor == id && !m.MembershipEnabled {
+	if actor == id && !m.Enabled {
 		return nil, apperrors.ErrDenied
 	}
 	return s.repo.Assignments(ctx, org, id)
 }
 
-// ActiveGrants returns assignments for an enabled principal and membership.
+// ActiveGrants returns assignments for an enabled membership.
 // The caller verifies external resource existence and ownership.
 func (s *Service) ActiveGrants(ctx context.Context, org, id uuid.UUID) ([]core.Grant, error) {
 	return s.repo.Grants(ctx, org, id)

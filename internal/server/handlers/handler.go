@@ -20,8 +20,8 @@ type Handler struct{ Service *services.Service }
 
 const PrincipalKey = "authenticated-principal"
 
-func principal(c echo.Context) core.Principal {
-	p, _ := c.Get(PrincipalKey).(core.Principal)
+func principal(c echo.Context) uuid.UUID {
+	p, _ := c.Get(PrincipalKey).(uuid.UUID)
 	return p
 }
 
@@ -48,12 +48,20 @@ func deleted(c echo.Context, err error) error {
 	return c.NoContent(http.StatusNoContent)
 }
 
-func (h Handler) GetMe(
-	c echo.Context,
-) error {
-	return c.JSON(http.StatusOK, principal(c))
+func (h Handler) FilterMembers(c echo.Context, org uuid.UUID) error {
+	var v internalapi.MemberFilter
+	if err := decode(c, &v); err != nil {
+		return err
+	}
+	result, err := h.Service.FilterMembers(
+		c.Request().Context(),
+		v.ActorId,
+		org,
+		v.Permission,
+		v.PrincipalIds,
+	)
+	return reply(c, result, err)
 }
-func (h Handler) ResolvePrincipal(c echo.Context) error { return h.GetMe(c) }
 
 func (h Handler) ListPermissions(
 	c echo.Context,
@@ -62,18 +70,14 @@ func (h Handler) ListPermissions(
 }
 
 func (h Handler) ListMembers(c echo.Context, org uuid.UUID, p gen.ListMembersParams) error {
-	var q string
 	limit, offset := int32(50), int32(0)
-	if p.Q != nil {
-		q = *p.Q
-	}
 	if p.Limit != nil {
 		limit = *p.Limit
 	}
 	if p.Offset != nil {
 		offset = *p.Offset
 	}
-	result, err := h.Service.Members(c.Request().Context(), principal(c).ID, org, q, limit, offset)
+	result, err := h.Service.Members(c.Request().Context(), principal(c), org, limit, offset)
 	return reply(c, result, err)
 }
 
@@ -123,39 +127,13 @@ func (h Handler) ListAccessibleResources(c echo.Context) error {
 	return reply(c, internalapi.Resources{ResourceIds: ids}, err)
 }
 
-func (h Handler) RegisterPrincipal(c echo.Context) error {
-	var v gen.Identity
-	if err := decode(c, &v); err != nil {
-		return err
-	}
-	result, err := h.Service.Register(
-		c.Request().Context(),
-		principal(c).ID,
-		core.Identity{
-			IdentitySource:  v.IdentitySource,
-			ExternalSubject: v.ExternalSubject,
-			Kind:            string(v.Kind),
-		},
-	)
-	return reply(c, result, err)
-}
-
-func (h Handler) SetPrincipal(c echo.Context, id uuid.UUID) error {
-	var v gen.StatusChange
-	if err := decode(c, &v); err != nil {
-		return err
-	}
-	result, err := h.Service.SetPrincipal(c.Request().Context(), principal(c).ID, id, v.Enabled)
-	return reply(c, result, err)
-}
-
 func (h Handler) ListOrganizations(c echo.Context) error {
-	result, err := h.Service.Organizations(c.Request().Context(), principal(c).ID)
+	result, err := h.Service.Organizations(c.Request().Context(), principal(c))
 	return reply(c, result, err)
 }
 
 func (h Handler) GetOrganization(c echo.Context, org uuid.UUID) error {
-	result, err := h.Service.Organization(c.Request().Context(), principal(c).ID, org)
+	result, err := h.Service.Organization(c.Request().Context(), principal(c), org)
 	return reply(c, result, err)
 }
 
@@ -164,7 +142,7 @@ func (h Handler) CreateOrganization(c echo.Context) error {
 	if err := decode(c, &v); err != nil {
 		return err
 	}
-	result, err := h.Service.CreateOrganization(c.Request().Context(), principal(c).ID, v.Name)
+	result, err := h.Service.CreateOrganization(c.Request().Context(), principal(c), v.Name)
 	return reply(c, result, err)
 }
 
@@ -173,12 +151,12 @@ func (h Handler) UpdateOrganization(c echo.Context, org uuid.UUID) error {
 	if err := decode(c, &v); err != nil {
 		return err
 	}
-	result, err := h.Service.UpdateOrganization(c.Request().Context(), principal(c).ID, org, v.Name)
+	result, err := h.Service.UpdateOrganization(c.Request().Context(), principal(c), org, v.Name)
 	return reply(c, result, err)
 }
 
 func (h Handler) DeleteOrganization(c echo.Context, org uuid.UUID) error {
-	return deleted(c, h.Service.DeleteOrganization(c.Request().Context(), principal(c).ID, org))
+	return deleted(c, h.Service.DeleteOrganization(c.Request().Context(), principal(c), org))
 }
 
 func (h Handler) AddMember(c echo.Context, org uuid.UUID) error {
@@ -186,7 +164,7 @@ func (h Handler) AddMember(c echo.Context, org uuid.UUID) error {
 	if err := decode(c, &v); err != nil {
 		return err
 	}
-	result, err := h.Service.AddMember(c.Request().Context(), principal(c).ID, org, v.PrincipalId)
+	result, err := h.Service.AddMember(c.Request().Context(), principal(c), org, v.PrincipalId)
 	return reply(c, result, err)
 }
 
@@ -195,31 +173,31 @@ func (h Handler) SetMember(c echo.Context, org, id uuid.UUID) error {
 	if err := decode(c, &v); err != nil {
 		return err
 	}
-	result, err := h.Service.SetMember(c.Request().Context(), principal(c).ID, org, id, v.Enabled)
+	result, err := h.Service.SetMember(c.Request().Context(), principal(c), org, id, v.Enabled)
 	return reply(c, result, err)
 }
 
 func (h Handler) RemoveMember(c echo.Context, org, id uuid.UUID) error {
-	return deleted(c, h.Service.RemoveMember(c.Request().Context(), principal(c).ID, org, id))
+	return deleted(c, h.Service.RemoveMember(c.Request().Context(), principal(c), org, id))
 }
 
 func (h Handler) GetMember(c echo.Context, org, id uuid.UUID) error {
-	result, err := h.Service.Member(c.Request().Context(), principal(c).ID, org, id)
+	result, err := h.Service.Member(c.Request().Context(), principal(c), org, id)
 	return reply(c, result, err)
 }
 
 func (h Handler) ListGrants(c echo.Context, org, id uuid.UUID) error {
-	result, err := h.Service.Assignments(c.Request().Context(), principal(c).ID, org, id)
+	result, err := h.Service.Assignments(c.Request().Context(), principal(c), org, id)
 	return reply(c, result, err)
 }
 
 func (h Handler) ListRoles(c echo.Context, org uuid.UUID) error {
-	result, err := h.Service.Roles(c.Request().Context(), principal(c).ID, org)
+	result, err := h.Service.Roles(c.Request().Context(), principal(c), org)
 	return reply(c, result, err)
 }
 
 func (h Handler) GetRole(c echo.Context, org, id uuid.UUID) error {
-	result, err := h.Service.Role(c.Request().Context(), principal(c).ID, org, id)
+	result, err := h.Service.Role(c.Request().Context(), principal(c), org, id)
 	return reply(c, result, err)
 }
 
@@ -230,7 +208,7 @@ func (h Handler) CreateRole(c echo.Context, org uuid.UUID) error {
 	}
 	result, err := h.Service.SaveRole(
 		c.Request().Context(),
-		principal(c).ID,
+		principal(c),
 		core.Role{OrganizationID: org, Name: v.Name, Permissions: v.Permissions},
 		true,
 	)
@@ -244,7 +222,7 @@ func (h Handler) UpdateRole(c echo.Context, org, id uuid.UUID) error {
 	}
 	result, err := h.Service.SaveRole(
 		c.Request().Context(),
-		principal(c).ID,
+		principal(c),
 		core.Role{OrganizationID: org, ID: id, Name: v.Name, Permissions: v.Permissions},
 		false,
 	)
@@ -252,21 +230,21 @@ func (h Handler) UpdateRole(c echo.Context, org, id uuid.UUID) error {
 }
 
 func (h Handler) DeleteRole(c echo.Context, org, id uuid.UUID) error {
-	return deleted(c, h.Service.DeleteRole(c.Request().Context(), principal(c).ID, org, id))
+	return deleted(c, h.Service.DeleteRole(c.Request().Context(), principal(c), org, id))
 }
 
 func (h Handler) ListBindings(c echo.Context, org uuid.UUID) error {
-	result, err := h.Service.Bindings(c.Request().Context(), principal(c).ID, org)
+	result, err := h.Service.Bindings(c.Request().Context(), principal(c), org)
 	return reply(c, result, err)
 }
 
 func (h Handler) GetBinding(c echo.Context, org, id uuid.UUID) error {
-	result, err := h.Service.Binding(c.Request().Context(), principal(c).ID, org, id)
+	result, err := h.Service.Binding(c.Request().Context(), principal(c), org, id)
 	return reply(c, result, err)
 }
 
 func (h Handler) CreateBinding(c echo.Context, org uuid.UUID) error {
-	return h.createBinding(c, org, services.BindingActor{ID: principal(c).ID})
+	return h.createBinding(c, org, services.BindingActor{ID: principal(c)})
 }
 
 func (h Handler) CreateResourceBinding(
@@ -305,7 +283,7 @@ func (h Handler) createBinding(c echo.Context, org uuid.UUID, actor services.Bin
 }
 
 func (h Handler) UpdateBinding(c echo.Context, org, id uuid.UUID) error {
-	return h.updateBinding(c, org, id, services.BindingActor{ID: principal(c).ID})
+	return h.updateBinding(c, org, id, services.BindingActor{ID: principal(c)})
 }
 
 func (h Handler) UpdateResourceBinding(
@@ -346,7 +324,7 @@ func (h Handler) updateBinding(
 }
 
 func (h Handler) DeleteBinding(c echo.Context, org, id uuid.UUID) error {
-	return h.deleteBinding(c, org, id, services.BindingActor{ID: principal(c).ID})
+	return h.deleteBinding(c, org, id, services.BindingActor{ID: principal(c)})
 }
 
 func (h Handler) DeleteResourceBinding(

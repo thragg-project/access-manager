@@ -1,31 +1,12 @@
 openapi: 3.0.3
 info:
   title: Thragg Access Manager · Public API
-  version: 1.0.0
+  version: 2.0.0
   description: >-
-    Port 8000. The trusted gateway supplies X-Identity-Source, X-External-Subject
-    and X-Principal-Kind after authentication.
+    Port 8000. Trusted gateway only. X-Principal-Id is the authenticated UUID resolved by User Manager.
 servers:
   - url: /api/v1
 paths:
-  /me:
-    get:
-      operationId: getMe
-      tags:
-        - Principals
-      responses:
-        '200':
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Principal'
-        default:
-          description: Request failed. Callers must deny access on any error.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
   /permissions:
     get:
       operationId: listPermissions
@@ -40,61 +21,6 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/Permission'
-        default:
-          description: Request failed. Callers must deny access on any error.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-  /principals:
-    post:
-      operationId: registerPrincipal
-      tags:
-        - Principals
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/Identity'
-      responses:
-        '200':
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Principal'
-        default:
-          description: Request failed. Callers must deny access on any error.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-  /principals/{principalId}:
-    patch:
-      operationId: setPrincipal
-      tags:
-        - Principals
-      parameters:
-        - name: principalId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/StatusChange'
-      responses:
-        '200':
-          description: Success
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Principal'
         default:
           description: Request failed. Callers must deny access on any error.
           content:
@@ -231,12 +157,6 @@ paths:
           schema:
             type: string
             format: uuid
-        - name: q
-          in: query
-          schema:
-            type: string
-            minLength: 1
-            maxLength: 128
         - name: limit
           in: query
           schema:
@@ -261,7 +181,7 @@ paths:
               schema:
                 type: array
                 items:
-                  $ref: '#/components/schemas/Member'
+                  $ref: '#/components/schemas/Membership'
         default:
           description: Request failed. Callers must deny access on any error.
           content:
@@ -322,7 +242,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Member'
+                $ref: '#/components/schemas/Membership'
         default:
           description: Request failed. Callers must deny access on any error.
           content:
@@ -729,55 +649,6 @@ paths:
                 $ref: '#/components/schemas/Error'
 components:
   schemas:
-    Identity:
-      type: object
-      additionalProperties: false
-      required:
-        - identity_source
-        - external_subject
-        - kind
-      properties:
-        identity_source:
-          type: string
-          minLength: 1
-          maxLength: 128
-        external_subject:
-          type: string
-          minLength: 1
-          maxLength: 512
-        kind:
-          type: string
-          enum:
-            - human
-            - machine
-    Principal:
-      type: object
-      additionalProperties: false
-      required:
-        - id
-        - identity_source
-        - external_subject
-        - kind
-        - enabled
-      properties:
-        id:
-          type: string
-          format: uuid
-        identity_source:
-          type: string
-          minLength: 1
-          maxLength: 128
-        external_subject:
-          type: string
-          minLength: 1
-          maxLength: 512
-        kind:
-          type: string
-          enum:
-            - human
-            - machine
-        enabled:
-          type: boolean
     Organization:
       type: object
       additionalProperties: false
@@ -792,37 +663,6 @@ components:
           type: string
           minLength: 1
           maxLength: 128
-    Member:
-      type: object
-      additionalProperties: false
-      required:
-        - id
-        - identity_source
-        - external_subject
-        - kind
-        - enabled
-        - membership_enabled
-      properties:
-        id:
-          type: string
-          format: uuid
-        identity_source:
-          type: string
-          minLength: 1
-          maxLength: 128
-        external_subject:
-          type: string
-          minLength: 1
-          maxLength: 512
-        kind:
-          type: string
-          enum:
-            - human
-            - machine
-        enabled:
-          type: boolean
-        membership_enabled:
-          type: boolean
     Membership:
       type: object
       additionalProperties: false

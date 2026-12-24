@@ -1,3 +1,5 @@
+//go:build integration
+
 package integration
 
 import (
@@ -8,14 +10,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/fr33dman/gobox"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	_ "github.com/lib/pq"
 	"github.com/pressly/goose/v3"
 
 	"github.com/thragg-project/access-manager/internal/core"
-	"github.com/thragg-project/access-manager/internal/outbox"
 	"github.com/thragg-project/access-manager/internal/repo"
 	"github.com/thragg-project/access-manager/internal/services"
 	"github.com/thragg-project/access-manager/pkg/database"
@@ -55,14 +55,6 @@ func databaseURL(t *testing.T) string {
 	db, err := sql.Open("postgres", u.String())
 	must(t, err)
 	defer db.Close()
-	must(
-		t,
-		gobox.MigrateOutboxTable(
-			t.Context(),
-			db,
-			gobox.Configuration{GooseTableName: "goose_db_version_outbox"},
-		),
-	)
 	provider, err := goose.NewProvider(goose.DialectPostgres, db, migrations.FS)
 	must(t, err)
 	_, err = provider.Up(t.Context())
@@ -70,22 +62,26 @@ func databaseURL(t *testing.T) string {
 	return u.String()
 }
 
-var adminIdentity = core.Identity{IdentitySource: "test", ExternalSubject: "admin", Kind: "human"}
+var adminID = uuid.New()
 
 func setup(t *testing.T) (*services.Service, *pgxpool.Pool) {
 	t.Helper()
 	pool, err := database.GetConnectionPool(t.Context(), databaseURL(t))
 	must(t, err)
 	t.Cleanup(pool.Close)
+	types := core.NewCatalog()
+	must(
+		t,
+		types.Load(
+			[]byte(
+				`["asset.read","asset.update","asset.delete","asset.members.manage","folder.read","folder.update","folder.members.manage","organization.directory.query"]`,
+			),
+		),
+	)
 	svc := services.New(
 		repo.Repository{Pool: pool},
 		database.NewTransactor(pool),
-		outbox.NewPublisher(),
-		services.Policy{
-			Sources: []string{"test", "second"},
-			Admin:   adminIdentity,
-			Types:   core.ResourceTypes{"asset": true, "folder": true},
-		},
+		services.Policy{Admin: adminID, Types: types},
 	)
 	return svc, pool
 }

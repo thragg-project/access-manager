@@ -28,11 +28,9 @@ type ServerConfig struct {
 }
 
 type AccessConfig struct {
-	Sources       []string `env:"IDENTITY_SOURCES"`
-	AdminSource   string   `env:"BOOTSTRAP_IDENTITY_SOURCE"`
-	AdminSubject  string   `env:"BOOTSTRAP_EXTERNAL_SUBJECT"`
-	AllowCreation bool     `env:"ALLOW_ORGANIZATION_CREATION"`
-	ResourceTypes []string `env:"RESOURCE_TYPES"`
+	AdminID         string   `env:"BOOTSTRAP_PRINCIPAL_ID"`
+	AllowCreation   bool     `env:"ALLOW_ORGANIZATION_CREATION"`
+	PermissionFiles []string `env:"PERMISSION_FILES"`
 }
 
 type PostgresConfig struct {

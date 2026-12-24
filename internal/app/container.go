@@ -3,14 +3,13 @@ package app
 import (
 	"context"
 	"fmt"
-	"slices"
-	"strings"
+	"os"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/thragg-project/access-manager/internal/core"
 	"github.com/thragg-project/access-manager/internal/heartbeat"
-	"github.com/thragg-project/access-manager/internal/outbox"
 	"github.com/thragg-project/access-manager/internal/repo"
 	"github.com/thragg-project/access-manager/internal/services"
 	"github.com/thragg-project/access-manager/pkg/database"
@@ -23,45 +22,32 @@ type Container struct {
 	Service *services.Service
 }
 
-func (c AccessConfig) validate() error {
-	if c.AdminSource == "" || !slices.Contains(c.Sources, c.AdminSource) ||
-		strings.TrimSpace(c.AdminSubject) == "" ||
-		len(c.AdminSubject) > 512 ||
-		strings.TrimSpace(c.AdminSubject) != c.AdminSubject {
-		return fmt.Errorf("explicit trusted bootstrap identity required")
-	}
-	for _, s := range c.Sources {
-		if s == "" || strings.TrimSpace(s) != s || strings.ContainsAny(s, "*\r\n") {
-			return fmt.Errorf("invalid trust configuration")
-		}
-	}
-	return nil
-}
-
 func NewContainer(ctx context.Context, cfg Config) (Container, error) {
 	c := cfg.Access
-	if err := c.validate(); err != nil {
-		return Container{}, err
-	}
-	types := core.ResourceTypes{}
-	for _, kind := range c.ResourceTypes {
-		if !core.ValidExternalType(kind) || types[kind] {
-			return Container{}, fmt.Errorf("invalid RESOURCE_TYPES entry %q", kind)
+	var admin uuid.UUID
+	if c.AdminID != "" {
+		var err error
+		admin, err = uuid.Parse(c.AdminID)
+		if err != nil || admin == uuid.Nil {
+			return Container{}, fmt.Errorf("invalid BOOTSTRAP_PRINCIPAL_ID")
 		}
-		types[kind] = true
+	}
+	types := core.NewCatalog()
+	for _, path := range c.PermissionFiles {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return Container{}, err
+		}
+		if err = types.Load(raw); err != nil {
+			return Container{}, fmt.Errorf("permission file %s: %w", path, err)
+		}
 	}
 	db, err := database.GetConnectionPool(ctx, cfg.Database.DSN())
 	if err != nil {
 		return Container{}, err
 	}
 	policy := services.Policy{
-		Sources: c.Sources,
-		Types:   types,
-		Admin: core.Identity{
-			IdentitySource:  c.AdminSource,
-			ExternalSubject: c.AdminSubject,
-			Kind:            "human",
-		},
+		Types: types, Admin: admin,
 		AllowOrganizationCreation: c.AllowCreation,
 	}
 	return Container{
@@ -70,7 +56,6 @@ func NewContainer(ctx context.Context, cfg Config) (Container, error) {
 		Service: services.New(
 			repo.Repository{Pool: db},
 			database.NewTransactor(db),
-			outbox.NewPublisher(),
 			policy,
 		),
 	}, nil

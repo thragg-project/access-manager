@@ -19,6 +19,10 @@ spec:
       securityContext:
         seccompProfile:
           type: RuntimeDefault
+      volumes:
+        - name: permissions
+          configMap:
+            name: access-permissions
       containers:
         - name: access-manager
           image: access-manager-image
@@ -32,7 +36,13 @@ spec:
           envFrom:
             - configMapRef:
                 name: access-manager-config
+          volumeMounts:
+            - name: permissions
+              mountPath: /etc/permissions
+              readOnly: true
           env:
+            - name: PERMISSION_FILES
+              value: /etc/permissions/user-manager.json,/etc/permissions/rag-manager.json
             - name: LOGGER_LEVEL
               value: info
             - name: SERVER_HOST

@@ -52,6 +52,13 @@ type Lookup struct {
 	ResourceType   string             `json:"resource_type"`
 }
 
+// MemberFilter defines model for MemberFilter.
+type MemberFilter struct {
+	ActorId      openapi_types.UUID   `json:"actor_id"`
+	Permission   string               `json:"permission"`
+	PrincipalIds []openapi_types.UUID `json:"principal_ids"`
+}
+
 // Resources defines model for Resources.
 type Resources struct {
 	ResourceIds []string `json:"resource_ids"`
@@ -72,6 +79,9 @@ type UpdateResourceBindingParams struct {
 	XActorId openapi_types.UUID `json:"X-Actor-Id"`
 }
 
+// FilterMembersJSONRequestBody defines body for FilterMembers for application/json ContentType.
+type FilterMembersJSONRequestBody = MemberFilter
+
 // CreateResourceBindingJSONRequestBody defines body for CreateResourceBinding for application/json ContentType.
 type CreateResourceBindingJSONRequestBody = externalRef0.BindingInput
 
@@ -89,6 +99,9 @@ type ListAccessibleResourcesJSONRequestBody = Lookup
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+
+	// (POST /organizations/{organizationId}/members/filter)
+	FilterMembers(ctx echo.Context, organizationId openapi_types.UUID) error
 
 	// (GET /organizations/{organizationId}/members/{principalId}/grants)
 	ListActiveGrants(ctx echo.Context, organizationId openapi_types.UUID, principalId openapi_types.UUID) error
@@ -108,9 +121,6 @@ type ServerInterface interface {
 	// (POST /permissions/check)
 	CheckPermission(ctx echo.Context) error
 
-	// (POST /principals/resolve)
-	ResolvePrincipal(ctx echo.Context) error
-
 	// (POST /resources/accessible)
 	ListAccessibleResources(ctx echo.Context) error
 }
@@ -118,6 +128,22 @@ type ServerInterface interface {
 // ServerInterfaceWrapper converts echo contexts to parameters.
 type ServerInterfaceWrapper struct {
 	Handler ServerInterface
+}
+
+// FilterMembers converts echo context to params.
+func (w *ServerInterfaceWrapper) FilterMembers(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "organizationId" -------------
+	var organizationId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "organizationId", ctx.Param("organizationId"), &organizationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter organizationId: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.FilterMembers(ctx, organizationId)
+	return err
 }
 
 // ListActiveGrants converts echo context to params.
@@ -316,15 +342,6 @@ func (w *ServerInterfaceWrapper) CheckPermission(ctx echo.Context) error {
 	return err
 }
 
-// ResolvePrincipal converts echo context to params.
-func (w *ServerInterfaceWrapper) ResolvePrincipal(ctx echo.Context) error {
-	var err error
-
-	// Invoke the callback with all the unmarshaled arguments
-	err = w.Handler.ResolvePrincipal(ctx)
-	return err
-}
-
 // ListAccessibleResources converts echo context to params.
 func (w *ServerInterfaceWrapper) ListAccessibleResources(ctx echo.Context) error {
 	var err error
@@ -362,13 +379,13 @@ func RegisterHandlersWithBaseURL(router EchoRouter, si ServerInterface, baseURL 
 		Handler: si,
 	}
 
+	router.POST(baseURL+"/organizations/:organizationId/members/filter", wrapper.FilterMembers)
 	router.GET(baseURL+"/organizations/:organizationId/members/:principalId/grants", wrapper.ListActiveGrants)
 	router.POST(baseURL+"/organizations/:organizationId/resources/:resourceType/bindings", wrapper.CreateResourceBinding)
 	router.DELETE(baseURL+"/organizations/:organizationId/resources/:resourceType/bindings/:bindingId", wrapper.DeleteResourceBinding)
 	router.PUT(baseURL+"/organizations/:organizationId/resources/:resourceType/bindings/:bindingId", wrapper.UpdateResourceBinding)
 	router.POST(baseURL+"/permissions/batch", wrapper.BatchCheckPermissions)
 	router.POST(baseURL+"/permissions/check", wrapper.CheckPermission)
-	router.POST(baseURL+"/principals/resolve", wrapper.ResolvePrincipal)
 	router.POST(baseURL+"/resources/accessible", wrapper.ListAccessibleResources)
 
 }
@@ -376,32 +393,31 @@ func RegisterHandlersWithBaseURL(router EchoRouter, si ServerInterface, baseURL 
 // Base64 encoded, gzipped, json marshaled Swagger object
 var swaggerSpec = []string{
 
-	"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",
+	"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",
 }
 
 // GetSwagger returns the content of the embedded swagger specification file

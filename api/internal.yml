@@ -1,9 +1,9 @@
 openapi: 3.0.3
 info:
   title: Thragg Access Manager · Internal API
-  version: 1.0.0
+  version: 2.0.0
   description: >-
-    Port 8001 for trusted services. Only the gateway may resolve principals, on port 8000.
+    Port 8001 for trusted services.
     Restrict writes to the owning workload for each resource type. Only a successful
     permission check with an explicit allow grants access.
 servers:
@@ -175,21 +175,32 @@ paths:
             application/json:
               schema:
                 $ref: 'openapi.yml#/components/schemas/Error'
-  /principals/resolve:
+  /organizations/{organizationId}/members/filter:
     post:
-      operationId: resolvePrincipal
-      description: Gateway only, on port 8000. Requires X-Identity-Source, X-External-Subject and X-Principal-Kind.
-      tags:
-        - Principals
+      operationId: filterMembers
+      tags: [Members]
+      description: Check the caller's organization permission and return the subset of active memberships. Only trusted backend services may call this operation.
+      parameters:
+        - name: organizationId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberFilter'
       responses:
         '200':
-          description: Success
+          description: Active member UUIDs
           content:
             application/json:
               schema:
-                $ref: 'openapi.yml#/components/schemas/Principal'
+                type: array
+                items: {type: string, format: uuid}
         default:
-          description: Request failed. Callers must deny access on any error.
+          description: Denied or failed
           content:
             application/json:
               schema:
@@ -271,6 +282,17 @@ paths:
                 $ref: 'openapi.yml#/components/schemas/Error'
 components:
   schemas:
+    MemberFilter:
+      type: object
+      additionalProperties: false
+      required: [actor_id, permission, principal_ids]
+      properties:
+        actor_id: {type: string, format: uuid}
+        permission: {type: string, minLength: 1}
+        principal_ids:
+          type: array
+          maxItems: 100
+          items: {type: string, format: uuid}
     Check:
       type: object
       additionalProperties: false

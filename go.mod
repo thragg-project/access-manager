@@ -4,12 +4,10 @@ go 1.27.0
 
 require (
 	github.com/caarlos0/env v3.5.0+incompatible
-	github.com/fr33dman/gobox v0.0.1
 	github.com/getkin/kin-openapi v0.142.0
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.10.0
 	github.com/labstack/echo/v4 v4.15.4
-	github.com/lerenn/asyncapi-codegen v0.65.1
 	github.com/lib/pq v1.10.9
 	github.com/oapi-codegen/echo-middleware v1.1.0
 	github.com/oapi-codegen/runtime v1.3.1

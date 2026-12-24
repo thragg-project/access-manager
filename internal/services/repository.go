@@ -9,10 +9,7 @@ import (
 )
 
 type Repository interface {
-	Provision(ctx context.Context, identity core.Identity) (core.Principal, bool, error)
 	SetActor(ctx context.Context, actor string) error
-	LockPrincipal(ctx context.Context, id uuid.UUID) (core.Principal, error)
-	SetPrincipal(ctx context.Context, id uuid.UUID, enabled bool) (core.Principal, error)
 	InsertOrg(ctx context.Context, name string) (core.Organization, error)
 	Orgs(ctx context.Context, id uuid.UUID) ([]core.Organization, error)
 	GetOrg(ctx context.Context, org uuid.UUID) (core.Organization, error)
@@ -22,13 +19,13 @@ type Repository interface {
 	InsertMember(ctx context.Context, org, id uuid.UUID) (core.Membership, error)
 	SetMember(ctx context.Context, org, id uuid.UUID, enabled bool) (core.Membership, error)
 	DeleteMember(ctx context.Context, org, id uuid.UUID) (core.Membership, error)
+	ActiveMembers(ctx context.Context, org uuid.UUID, ids []uuid.UUID) ([]uuid.UUID, error)
 	Members(
 		ctx context.Context,
 		org uuid.UUID,
-		query string,
 		limit, offset int32,
-	) ([]core.Member, error)
-	Member(ctx context.Context, org, id uuid.UUID) (core.Member, error)
+	) ([]core.Membership, error)
+	Member(ctx context.Context, org, id uuid.UUID) (core.Membership, error)
 	InsertRole(ctx context.Context, r core.Role) (core.Role, error)
 	UpdateRole(ctx context.Context, r core.Role) (core.Role, error)
 	DeleteRole(ctx context.Context, org, id uuid.UUID) error

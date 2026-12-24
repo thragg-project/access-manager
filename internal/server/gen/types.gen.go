@@ -7,24 +7,6 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
-// Defines values for IdentityKind.
-const (
-	IdentityKindHuman   IdentityKind = "human"
-	IdentityKindMachine IdentityKind = "machine"
-)
-
-// Defines values for MemberKind.
-const (
-	MemberKindHuman   MemberKind = "human"
-	MemberKindMachine MemberKind = "machine"
-)
-
-// Defines values for PrincipalKind.
-const (
-	Human   PrincipalKind = "human"
-	Machine PrincipalKind = "machine"
-)
-
 // Binding defines model for Binding.
 type Binding struct {
 	Id             openapi_types.UUID `json:"id"`
@@ -61,29 +43,6 @@ type Grant struct {
 	RoleId         openapi_types.UUID `json:"role_id"`
 }
 
-// Identity defines model for Identity.
-type Identity struct {
-	ExternalSubject string       `json:"external_subject"`
-	IdentitySource  string       `json:"identity_source"`
-	Kind            IdentityKind `json:"kind"`
-}
-
-// IdentityKind defines model for Identity.Kind.
-type IdentityKind string
-
-// Member defines model for Member.
-type Member struct {
-	Enabled           bool               `json:"enabled"`
-	ExternalSubject   string             `json:"external_subject"`
-	Id                openapi_types.UUID `json:"id"`
-	IdentitySource    string             `json:"identity_source"`
-	Kind              MemberKind         `json:"kind"`
-	MembershipEnabled bool               `json:"membership_enabled"`
-}
-
-// MemberKind defines model for Member.Kind.
-type MemberKind string
-
 // MemberInput defines model for MemberInput.
 type MemberInput struct {
 	PrincipalId openapi_types.UUID `json:"principal_id"`
@@ -113,18 +72,6 @@ type Permission struct {
 	ResourceType string `json:"resource_type"`
 }
 
-// Principal defines model for Principal.
-type Principal struct {
-	Enabled         bool               `json:"enabled"`
-	ExternalSubject string             `json:"external_subject"`
-	Id              openapi_types.UUID `json:"id"`
-	IdentitySource  string             `json:"identity_source"`
-	Kind            PrincipalKind      `json:"kind"`
-}
-
-// PrincipalKind defines model for Principal.Kind.
-type PrincipalKind string
-
 // Role defines model for Role.
 type Role struct {
 	Id             openapi_types.UUID `json:"id"`
@@ -152,9 +99,8 @@ type StatusChange struct {
 
 // ListMembersParams defines parameters for ListMembers.
 type ListMembersParams struct {
-	Q      *string `form:"q,omitempty" json:"q,omitempty"`
-	Limit  *int32  `form:"limit,omitempty" json:"limit,omitempty"`
-	Offset *int32  `form:"offset,omitempty" json:"offset,omitempty"`
+	Limit  *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset *int32 `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
 // CreateOrganizationJSONRequestBody defines body for CreateOrganization for application/json ContentType.
@@ -180,9 +126,3 @@ type CreateRoleJSONRequestBody = RoleInput
 
 // UpdateRoleJSONRequestBody defines body for UpdateRole for application/json ContentType.
 type UpdateRoleJSONRequestBody = RoleInput
-
-// RegisterPrincipalJSONRequestBody defines body for RegisterPrincipal for application/json ContentType.
-type RegisterPrincipalJSONRequestBody = Identity
-
-// SetPrincipalJSONRequestBody defines body for SetPrincipal for application/json ContentType.
-type SetPrincipalJSONRequestBody = StatusChange

@@ -38,39 +38,8 @@ func translate(err error) error {
 	return err
 }
 
-func (r Repository) Provision(ctx context.Context, i core.Identity) (core.Principal, bool, error) {
-	q := r.q(ctx)
-	p, err := q.InsertPrincipal(ctx, sqlc.InsertPrincipalParams(i))
-	created := err == nil
-	// A new statement takes a fresh READ COMMITTED snapshot after a concurrent insert.
-	if errors.Is(err, pgx.ErrNoRows) {
-		p, err = q.FindPrincipal(
-			ctx,
-			sqlc.FindPrincipalParams{
-				IdentitySource:  i.IdentitySource,
-				ExternalSubject: i.ExternalSubject,
-			},
-		)
-	}
-	return core.Principal(p), created, translate(err)
-}
-
 func (r Repository) SetActor(ctx context.Context, actor string) error {
 	return translate(r.q(ctx).SetActor(ctx, actor))
-}
-
-func (r Repository) LockPrincipal(ctx context.Context, id uuid.UUID) (core.Principal, error) {
-	v, err := r.q(ctx).LockPrincipal(ctx, id)
-	return core.Principal(v), translate(err)
-}
-
-func (r Repository) SetPrincipal(
-	ctx context.Context,
-	id uuid.UUID,
-	enabled bool,
-) (core.Principal, error) {
-	v, err := r.q(ctx).SetPrincipal(ctx, sqlc.SetPrincipalParams{ID: id, Enabled: enabled})
-	return core.Principal(v), translate(err)
 }
 
 func (r Repository) InsertOrg(ctx context.Context, name string) (core.Organization, error) {
@@ -132,24 +101,31 @@ func (r Repository) DeleteMember(ctx context.Context, org, id uuid.UUID) (core.M
 	return core.Membership(v), translate(err)
 }
 
+func (r Repository) ActiveMembers(
+	ctx context.Context,
+	org uuid.UUID,
+	ids []uuid.UUID,
+) ([]uuid.UUID, error) {
+	return r.q(ctx).ActiveMembers(ctx, sqlc.ActiveMembersParams{OrganizationID: org, Ids: ids})
+}
+
 func (r Repository) Members(
 	ctx context.Context,
 	org uuid.UUID,
-	query string,
 	limit, offset int32,
-) ([]core.Member, error) {
+) ([]core.Membership, error) {
 	rows, err := r.q(ctx).
-		Members(ctx, sqlc.MembersParams{OrganizationID: org, Query: query, PageSize: limit, PageOffset: offset})
-	result := make([]core.Member, len(rows))
+		Members(ctx, sqlc.MembersParams{OrganizationID: org, PageSize: limit, PageOffset: offset})
+	result := make([]core.Membership, len(rows))
 	for i, v := range rows {
-		result[i] = core.Member(v)
+		result[i] = core.Membership(v)
 	}
 	return result, translate(err)
 }
 
-func (r Repository) Member(ctx context.Context, org, id uuid.UUID) (core.Member, error) {
-	v, err := r.q(ctx).Member(ctx, sqlc.MemberParams{OrganizationID: org, ID: id})
-	return core.Member(v), translate(err)
+func (r Repository) Member(ctx context.Context, org, id uuid.UUID) (core.Membership, error) {
+	v, err := r.q(ctx).Member(ctx, sqlc.MemberParams{OrganizationID: org, PrincipalID: id})
+	return core.Membership(v), translate(err)
 }
 
 func (r Repository) InsertRole(ctx context.Context, role core.Role) (core.Role, error) {
