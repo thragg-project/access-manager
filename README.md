@@ -90,4 +90,4 @@ make integration
 docker stop access-test-db
 ```
 
-`make test` запускает все пакеты. Без `TEST_DATABASE_URL` интеграционные тесты пропускаются. `make integration` требует URL и включает race detector. `make gen` обновляет код из SQL и OpenAPI. Для проверки перед коммитом есть `make format`, `make lint` и `make build`.
+В CI и при `make test` запускаются только модульные тесты. Для локальных интеграционных тестов укажите `TEST_DATABASE_URL` и запустите `make integration`. Эта команда включает тег `integration` и race detector. `make gen` обновляет код из SQL и OpenAPI. Для проверки перед коммитом есть `make format`, `make lint` и `make build`.

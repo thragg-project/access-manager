@@ -7,7 +7,7 @@ test:
 	go test ./...
 integration:
 	@test -n "$$TEST_DATABASE_URL" || (echo 'Set TEST_DATABASE_URL to a disposable PostgreSQL database' && exit 1)
-	go test -race -count=1 -v ./integration
+	go test -tags=integration -race -count=1 -v ./integration
 lint:
 	golangci-lint run
 format:
