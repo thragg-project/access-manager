@@ -16,3 +16,10 @@ build:
 	go build ./cmd/...
 docs:
 	go run ./cmd/docs
+
+# Snapshot the service-owned declarations for standalone GitOps builds.
+.PHONY: sync-permissions
+sync-permissions:
+	mkdir -p deploy/catalog
+	cp ../user-manager/api/permissions.json deploy/catalog/user-manager.json
+	cp ../rag-manager/api/permissions.json deploy/catalog/rag-manager.json

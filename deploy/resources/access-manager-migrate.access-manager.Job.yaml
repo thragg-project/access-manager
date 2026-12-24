@@ -23,29 +23,6 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       containers:
-        - name: gobox-migrate
-          image: docker.io/fr33dman/gobox:v0.0.1
-          command: ["/app/gobox-migrate"]
-          securityContext:
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop: [ALL]
-            runAsNonRoot: true
-          env:
-            - name: GOBOX_DATABASE_URL
-              valueFrom:
-                secretKeyRef:
-                  name: access-manager-postgres
-                  key: uri
-            - name: GOBOX_GOOSE_TABLE_NAME
-              value: goose_db_version_outbox
-          resources:
-            requests:
-              cpu: 50m
-              memory: 64Mi
-            limits:
-              cpu: 250m
-              memory: 256Mi
         - name: migrate
           image: access-manager-image
           imagePullPolicy: IfNotPresent

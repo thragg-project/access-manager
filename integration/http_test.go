@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 
 	"github.com/google/uuid"
@@ -18,12 +19,18 @@ import (
 )
 
 func TestHTTP(t *testing.T) {
-	cfg := app.AccessConfig{
-		Sources:       []string{"test"},
-		AdminSource:   "test",
-		AdminSubject:  "admin",
-		ResourceTypes: []string{"asset", "folder"},
-	}
+	file := t.TempDir() + "/permissions.json"
+	must(
+		t,
+		os.WriteFile(
+			file,
+			[]byte(
+				`["asset.read","asset.update","asset.members.manage","folder.read","folder.update","folder.members.manage"]`,
+			),
+			0o600,
+		),
+	)
+	cfg := app.AccessConfig{AdminID: adminID.String(), PermissionFiles: []string{file}}
 	c, err := app.NewContainer(
 		t.Context(),
 		app.Config{Database: app.PostgresConfig{URL: databaseURL(t)}, Access: cfg},
@@ -51,12 +58,14 @@ func TestHTTP(t *testing.T) {
 		if subject != "" && peer == service {
 			req.Header.Set("X-Actor-Id", subject)
 		} else if subject != "" {
-			req.Header.Set("X-Identity-Source", "test")
-			req.Header.Set("X-External-Subject", subject)
-			req.Header.Set("X-Principal-Kind", "human")
-		}
-		if subject == "spoof" {
-			req.Header.Add("X-External-Subject", "admin")
+			id := adminID
+			if subject != "admin" {
+				id = uuid.New()
+			}
+			req.Header.Set("X-Principal-Id", id.String())
+			if subject == "spoof" {
+				req.Header.Add("X-Principal-Id", adminID.String())
+			}
 		}
 		res, err := peer.Client().Do(req)
 		must(t, err)
@@ -77,15 +86,11 @@ func TestHTTP(t *testing.T) {
 
 	call(service, "GET", me, "admin", "", 404, nil)
 	call(service, "POST", resolve, "admin", "", 404, nil)
-	call(gateway, "GET", me, "", "", 401, nil)
-	call(gateway, "GET", me, "spoof", "", 401, nil)
+	call(gateway, "GET", orgs, "", "", 401, nil)
+	call(gateway, "GET", orgs, "spoof", "", 401, nil)
 	call(gateway, "POST", check, "admin", "{}", 404, nil)
 	call(gateway, "POST", orgs, "first", `{"name":"first"}`, 403, nil)
-	var p core.Principal
-	call(gateway, "POST", resolve, "admin", "", 200, &p)
-	if p.ID == uuid.Nil {
-		t.Fatal("missing principal")
-	}
+	call(gateway, "POST", resolve, "admin", "", 404, nil)
 	call(gateway, "POST", orgs, "admin", `{"name":"test","principal_id":"spoof"}`, 400, nil)
 	var o core.Organization
 	call(gateway, "POST", orgs, "admin", `{"name":"test"}`, 200, &o)
@@ -94,7 +99,7 @@ func TestHTTP(t *testing.T) {
 	call(
 		service,
 		"GET",
-		"/internal/v1/organizations/"+o.ID.String()+"/members/"+p.ID.String()+"/grants",
+		"/internal/v1/organizations/"+o.ID.String()+"/members/"+adminID.String()+"/grants",
 		"",
 		"",
 		200,
@@ -115,7 +120,7 @@ func TestHTTP(t *testing.T) {
 	request := fmt.Sprintf(
 		`{"organization_id":"%s","principal_id":"%s","resource_type":"organization","resource_id":"%s","permission":"organization.read"}`,
 		o.ID,
-		p.ID,
+		adminID,
 		o.ID,
 	)
 	var result struct{ Allowed bool }
@@ -126,13 +131,13 @@ func TestHTTP(t *testing.T) {
 	owner := fmt.Sprintf(
 		`{"organization_id":"%s","principal_id":"%s","resource_type":"organization","resource_id":"%s","permission":"organization.owner"}`,
 		o.ID,
-		p.ID,
+		adminID,
 		o.ID,
 	)
 	asset := fmt.Sprintf(
 		`{"organization_id":"%s","principal_id":"%s","resource_type":"asset","resource_id":"doc-1","permission":"asset.read"}`,
 		o.ID,
-		p.ID,
+		adminID,
 	)
 	batch := `{"checks":[` + owner + "," + asset + `]}`
 	var decisions struct{ Allowed []bool }
@@ -143,7 +148,7 @@ func TestHTTP(t *testing.T) {
 	bindings := "/internal/v1/organizations/" + o.ID.String() + "/resources/asset/bindings"
 	body := fmt.Sprintf(
 		`{"principal_id":"%s","role_id":"%s","resource_type":"asset","resource_id":"doc-1"}`,
-		p.ID,
+		adminID,
 		ids["asset.reader"],
 	)
 	call(gateway, "POST", item+"/bindings", "admin", body, 403, nil)
@@ -153,13 +158,13 @@ func TestHTTP(t *testing.T) {
 		service,
 		"POST",
 		"/internal/v1/organizations/"+o.ID.String()+"/resources/folder/bindings",
-		p.ID.String(),
+		adminID.String(),
 		body,
 		403,
 		nil,
 	)
 	var saved core.Binding
-	call(service, "POST", bindings, p.ID.String(), body, 200, &saved)
+	call(service, "POST", bindings, adminID.String(), body, 200, &saved)
 	call(service, "POST", "/internal/v1/permissions/batch", "", batch, 200, &decisions)
 	if len(decisions.Allowed) != 2 || !decisions.Allowed[0] || !decisions.Allowed[1] {
 		t.Fatal(decisions)
@@ -169,12 +174,12 @@ func TestHTTP(t *testing.T) {
 		service,
 		"PUT",
 		grant,
-		p.ID.String(),
+		adminID.String(),
 		fmt.Sprintf(`{"role_id":"%s"}`, ids["asset.editor"]),
 		200,
 		nil,
 	)
-	call(service, "DELETE", grant, p.ID.String(), "", 204, nil)
+	call(service, "DELETE", grant, adminID.String(), "", 204, nil)
 	call(service, "POST", check, "", asset, 200, &result)
 	if result.Allowed {
 		t.Fatal("revoked binding allowed")

@@ -1,0 +1,6 @@
+[
+  "project.read",
+  "project.update",
+  "project.delete",
+  "project.members.manage"
+]

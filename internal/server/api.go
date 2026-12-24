@@ -56,7 +56,7 @@ func NewAPI(s *services.Service, surface Surface, log *slog.Logger) (*echo.Echo,
 	})
 	e.Use(
 		middleware.BodyLimit("256K"),
-		surface.authorize(s),
+		surface.authorize(),
 	)
 	handler := handlers.Handler{Service: s}
 	// Each contract has a relative base URL. Its validator matches the full request URL.

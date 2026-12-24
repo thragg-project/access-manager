@@ -19,6 +19,6 @@ func NewReadinessHeartbeat(pool *pgxpool.Pool) *ReadinessHeartbeat {
 }
 
 func (h *ReadinessHeartbeat) Beat(ctx context.Context) error {
-	_, err := h.pool.Exec(ctx, "SELECT b.id,o.published_at FROM bindings b,outbox o LIMIT 0")
+	_, err := h.pool.Exec(ctx, "SELECT b.id, m.principal_id FROM bindings b, memberships m LIMIT 0")
 	return err
 }

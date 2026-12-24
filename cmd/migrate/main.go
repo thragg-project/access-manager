@@ -3,10 +3,8 @@ package main
 import (
 	"context"
 	"database/sql"
-	"flag"
 	"log/slog"
 
-	"github.com/fr33dman/gobox"
 	_ "github.com/lib/pq"
 	"github.com/pressly/goose/v3"
 
@@ -17,8 +15,6 @@ import (
 )
 
 func main() {
-	withOutbox := flag.Bool("with-outbox", false, "also run GoBoX migrations for local development")
-	flag.Parse()
 	ctx := context.Background()
 	appLogger, _ := logger.New("", build.Version)
 	slog.SetDefault(appLogger)
@@ -45,15 +41,6 @@ func main() {
 		logger.Fatal(ctx, appLogger, "ping database", err)
 	}
 
-	if *withOutbox {
-		if err := gobox.MigrateOutboxTable(
-			ctx,
-			db,
-			gobox.Configuration{GooseTableName: "goose_db_version_outbox"},
-		); err != nil {
-			logger.Fatal(ctx, appLogger, "run outbox migrations", err)
-		}
-	}
 	// Make application migrations
 	goose.SetBaseFS(migrations.FS)
 	if err := goose.SetDialect("postgres"); err != nil {

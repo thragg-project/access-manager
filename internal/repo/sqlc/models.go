@@ -28,14 +28,6 @@ type Organization struct {
 	Name string    `json:"name"`
 }
 
-type Principal struct {
-	ID              uuid.UUID `json:"id"`
-	IdentitySource  string    `json:"identity_source"`
-	ExternalSubject string    `json:"external_subject"`
-	Kind            string    `json:"kind"`
-	Enabled         bool      `json:"enabled"`
-}
-
 type Role struct {
 	ID             uuid.UUID `json:"id"`
 	OrganizationID uuid.UUID `json:"organization_id"`

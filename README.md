@@ -1,80 +1,46 @@
 # Thragg Access Manager
 
-Сервис хранит организации, Principal, членство, роли и назначения в PostgreSQL. Для внешнего объекта ему нужны только тип и строковый ID в конкретной организации. Существование, принадлежность и бизнес-правила проверяет сервис-владелец.
+Сервис хранит организации, членство, роли и назначения в PostgreSQL. Субъектом назначения служит UUID Principal из User Manager. Данные IAM, профили и поиск по email принадлежат User Manager. Существование внешнего объекта и его принадлежность организации проверяет владелец ресурса.
 
-## Документация API
+## Запуск и API
 
-Запустите `make docs` и откройте [Swagger UI](http://127.0.0.1:8080/). В верхнем списке **Select a definition** выберите нужный API. Просмотр работает локально без базы данных и запущенного Access Manager. Отправка запросов из документации отключена.
+Один процесс обслуживает [публичный API](api/openapi.yml) на 8000, [внутренний API](api/internal.yml) на 8001 и пробы `/livez`, `/readyz` на 8081. Для локального просмотра двух контрактов запустите `make docs` и откройте [Swagger UI](http://127.0.0.1:8080/).
 
-- [Публичный API](api/openapi.yml) — `/api/v1`. Например, `GET /me` соответствует `GET /api/v1/me`.
-- [Внутренний API](api/internal.yml) — `/internal/v1`. Например, `POST /permissions/check` соответствует `POST /internal/v1/permissions/check`. Общие модели подключены через `$ref` из соседнего файла `openapi.yml`.
-- [Событие создания Principal для Profiles](api/asyncapi.yml)
-
-## Запуск тестов
-
-Нужны Go 1.27 и PostgreSQL. Тесты создают временные схемы со случайными именами и удаляют их после выполнения. Тесты запускают HTTP-серверы локально. Внешние сервисы не нужны.
-
-```sh
-docker run --rm -d --name access-test-db -p 127.0.0.1:55432:5432 \
-  -e POSTGRES_PASSWORD=local-test -e POSTGRES_DB=access_test postgres:16
-until docker exec access-test-db pg_isready -U postgres -d access_test; do sleep 1; done
-export TEST_DATABASE_URL='postgres://postgres:local-test@127.0.0.1:55432/access_test?sslmode=disable'
-make integration
-docker stop access-test-db
-```
-
-`make test` запускает все пакеты. Без `TEST_DATABASE_URL` интеграционные тесты пропускаются. `make integration` требует URL и включает race detector. `make gen` обновляет код из SQL, OpenAPI и AsyncAPI. Для проверки перед коммитом есть `make format`, `make lint` и `make build`.
-
-## Запуск сервиса
-
-Скопируйте [.env.template](.env.template) в локальный файл `.env`. Задайте URL базы, доверенные источники и внешний идентификатор администратора. Для примеров ниже задайте BOOTSTRAP_EXTERNAL_SUBJECT=demo-admin и RESOURCE_TYPES=project.
+Используйте **пустую базу**. Начальная миграция заменена, автоматического переноса с v1 нет. Скопируйте [.env.template](.env.template) в `.env`, укажите URL PostgreSQL и UUID администратора из конфигурации User Manager.
 
 ```sh
 set -a
 . ./.env
 set +a
-go run ./cmd/migrate -with-outbox
+go run ./cmd/migrate
 go run ./cmd/server
 ```
 
-Локально приложение слушает HTTP на 127.0.0.1. На отдельном HTTP-порту 8081 доступны `GET /livez` и `GET /readyz`. Readiness проверяет доступ к таблицам приложения и поле `outbox.published_at`. Логи пишутся в JSON. В журнал запросов попадают шаблоны маршрутов без значений заголовков и поисковых строк.
-
 | Переменная | Значение |
 |---|---|
-| `DATABASE_URL` | URL PostgreSQL. Альтернатива — `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_USERNAME`, `POSTGRES_PASSWORD`, `POSTGRES_DATABASE`, `POSTGRES_SSLMODE` (по умолчанию require). |
-| `SERVER_API_PORT`, `SERVER_INTERNAL_PORT` | Порты HTTP для gateway и внутренних клиентов. По умолчанию 8000 и 8001. |
-| `IDENTITY_SOURCES` | Список доверенных источников через запятую без пробелов. |
-| `BOOTSTRAP_IDENTITY_SOURCE`, `BOOTSTRAP_EXTERNAL_SUBJECT` | Обязательная пара для одного human-администратора. Внешний ID должен быть стабильным. |
-| `ALLOW_ORGANIZATION_CREATION` | По умолчанию false. При true любой включённый Principal может создать организацию. |
-| `RESOURCE_TYPES` | Типы внешних ресурсов через запятую. При пустом списке разрешены только операции с организациями. Имена соответствуют `^[a-z][a-z0-9_-]{0,63}$`. Имя organization зарезервировано. |
+| `DATABASE_URL` | URL PostgreSQL. Альтернатива — `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_USERNAME`, `POSTGRES_PASSWORD`, `POSTGRES_DATABASE`, `POSTGRES_SSLMODE` |
+| `SERVER_HOST`, `SERVER_API_PORT`, `SERVER_INTERNAL_PORT`, `SERVER_HEALTHCHECK_PORT` | Адрес и порты HTTP |
+| `LOGGER_LEVEL` | Уровень структурированных логов |
+| `BOOTSTRAP_PRINCIPAL_ID` | UUID субъекта, которому разрешено создание организаций. Совпадает с заранее выделенным UUID в User Manager |
+| `ALLOW_ORGANIZATION_CREATION` | При true создавать организации может любой прошедший проверку шлюза субъект. По умолчанию false |
+| `PERMISSION_FILES` | Пути к доверенным JSON-декларациям через запятую. Без них доступны только встроенные операции |
 
 ## Граница доверия
 
-Приложение принимает HTTP. В кластере за mTLS и допуск конкретных вызывающих сервисов отвечает инфраструктура Istio. Базовые манифесты не устанавливают эти политики. Перед подключением к сети ограничьте доступ к портам и маршрутам. Любой клиент с прямым доступом к порту gateway может передать заголовки от имени администратора.
+На 8000 допускайте только шлюз. Он удаляет клиентские заголовки идентичности, проверяет вход, вызывает `POST /internal/v1/principals/resolve` в User Manager и подставляет полученный UUID в `X-Principal-Id`. При отказе или сбое шлюз должен остановить запрос. Access Manager получает готовый UUID и проверяет активное членство и назначения. Отключение Principal учитывается при следующем resolve.
 
-| Порт | Разрешённые вызовы |
-|---|---|
-| 8000 | Только gateway. Маршруты `/api/v1/*` и `POST /internal/v1/principals/resolve`. |
-| 8001 | Доверенные бизнес-сервисы. Проверки и список назначений. На запись в `/internal/v1/organizations/{org}/resources/{resourceType}/bindings` и дочерних маршрутах допускайте только владельца соответствующего типа. |
-| 8081 | Пробы `/livez` и `/readyz`. |
+На 8001 допускайте только доверенные сервисы. Запись привязок к ресурсу разрешайте только владельцу типа. За mTLS и ограничение доступа к портам и маршрутам отвечает Istio. Прямой доступ к приложению позволяет подменить инициатора.
 
-Gateway удаляет входящие заголовки identity, `X-Actor-Id` и `X-Principal-Id`. После аутентификации он выставляет по одному `X-Identity-Source`, `X-External-Subject` и `X-Principal-Kind` (human либо machine). Внутренний сервис берёт UUID инициатора из доверенного контекста. Приложение проверяет формат identity, доверенный источник, статус Principal, членство и полномочия.
+## Каталог прав
 
-Первый запрос gateway атомарно создаёт Principal или возвращает существующего по паре source и subject. Изменение kind и запросы отключённого Principal отклоняются. Bootstrap применяется только при совпадении настроенной пары с human. Администратор может создавать организации, регистрировать субъектов заранее через `POST /api/v1/principals` и переключать их статус через `PATCH /api/v1/principals/{id}`. Глобального обхода проверок внутри организаций нет.
+Владелец API объявляет свои операции в `api/permissions.json` как массив строк. Например, User Manager объявляет `organization.users.search` и `organization.users.read`. Первая часть кода задаёт тип ресурса. Владелец вызывает проверку перед операцией. Неизвестный код не даёт доступа. Некорректная декларация или дублирование кода прерывают запуск.
 
-Пример локального запроса от имени gateway.
-
-```sh
-curl \
-  -H 'X-Identity-Source: local' -H 'X-External-Subject: demo-admin' \
-  -H 'X-Principal-Kind: human' --json '{"name":"Demo"}' \
-  http://127.0.0.1:8000/api/v1/organizations
-```
+Локальный пример читает файлы из соседних репозиториев. Для независимой сборки Kustomize выполните `make sync-permissions` и включите обновлённые копии в `deploy/catalog` в релиз. При добавлении сервиса укажите его файл в цели Makefile, генераторе ConfigMap и `PERMISSION_FILES` в Deployment. Системные роли создаются по каталогу в момент создания организации. Новые права в существующих организациях назначайте явно.
 
 ## Как выдавать доступ
 
-1. Создатель организации получает членство и роль owner в одной транзакции. Получить собственный UUID можно через `GET /api/v1/me`.
-2. В `/api/v1/organizations/{organizationId}` добавьте известного субъекта через `POST /members` с полем `principal_id`. Участие само по себе не выдаёт ролей. Для поиска есть `GET /members?q=...&limit=50&offset=0` по external_subject или точному UUID, до 100 записей.
+1. Создайте организацию через `POST /api/v1/organizations`. Создатель получит роль owner. Относительные пути ниже начинаются с `/api/v1/organizations/{organizationId}`.
+2. Добавьте участника через `POST /members` по `principal_id`. Access Manager не проверяет существование UUID в User Manager. Список `GET /members` содержит только сведения о членстве. Поиск по подтверждённому адресу через `POST /users/search` в User Manager ограничен действующими участниками организации.
 3. Выберите роль через `GET /roles` или создайте свою через `POST /roles` с полями `name` и `permissions`. Каталог доступен через `GET /api/v1/permissions`. Права одной роли относятся к одному типу ресурса. При создании организации сервис добавляет owner, member и роли reader и editor с префиксом каждого настроенного типа. Для типа, добавленного позже, создайте пользовательскую роль в существующих организациях.
 4. Через `POST /bindings` назначайте роли на организацию. Укажите `principal_id`, `role_id`, `resource_type=organization` и UUID этой организации в `resource_id`. Изменение роли доступно через PUT, отзыв через DELETE по ID назначения.
 5. Для внешнего объекта сервис-владелец получает организацию из своей базы. Он вызывает `POST /internal/v1/organizations/{organizationId}/resources/{resourceType}/bindings` на порту 8001 с теми же полями и заголовком `X-Actor-Id` с UUID инициатора. Тип ресурса в пути должен совпадать с типом в привязке. Для PUT и DELETE к пути добавляется `/{bindingId}`. При переносе или удалении объекта владелец отзывает старые назначения и исключает повторное использование ID до очистки.
@@ -103,10 +69,25 @@ EOF
 - `POST /internal/v1/resources/accessible` принимает те же поля, что и check, кроме `resource_id`. Возвращает уникальные ID прямых назначений с запрошенным правом. Владелец пересекает их со своими актуальными объектами и применяет собственные правила.
 - `GET /internal/v1/organizations/{organizationId}/members/{principalId}/grants` перечисляет назначения и права ролей активного участника. Для решения о доступе используйте check или batch.
 
-## События, аудит и деплой
+- `POST /internal/v1/organizations/{organizationId}/members/filter` проверяет право инициатора в организации и оставляет только UUID активных участников из переданного списка до 100 записей. User Manager использует этот вызов для поиска и чтения карточек.
 
-Для каждого нового human в той же транзакции записывается событие в GoBoX. Отдельный relay публикует в `access-manager.principal` с ключом UUID и заголовком `type=created`. GoBoX v0.0.1 передаёт JSON-строку с сериализованным объектом `{"principal_id":"..."}`. Обработчик Profiles должен идемпотентно создавать профиль по UUID. Доставка и наличие профиля не блокируют авторизацию.
+## Аудит и деплой
 
-`audit_log` хранит actor_id, время, сущность, операцию, organization_id, principal_id и снимки до и после изменения. Триггеры захватывают и каскадные удаления. Для назначения снимок содержит роль, тип и ID ресурса. При JIT инициатором считается созданный Principal.
+`audit_log` хранит инициатора, время, сущность, операцию, организацию, UUID участника и снимки до и после изменения. Триггеры захватывают каскадные удаления.
 
-База [Kustomize](deploy/kustomization.yaml) содержит API, Service, Job миграций приложения и GoBoX, отдельные Deployment и PodMonitor для relay. Оверлей должен заменить `access-manager-image`, предоставить Secret `access-manager-postgres` с ключами host, port, database, username, password, uri и ConfigMap `access-manager-config` с настройками источников, bootstrap и типов ресурсов. Проверить сборку можно через `kubectl kustomize deploy`.
+[База Kustomize](deploy/kustomization.yaml) содержит API, Service, каталог и Job миграций приложения. Оверлей задаёт образ `access-manager-image`, Secret `access-manager-postgres` и ConfigMap `access-manager-config`. Перед выпуском новой версии удалите из старого оверлея патчи для relay и миграции outbox. Событие создания человека публикует User Manager. Для проверки выполните `kubectl kustomize deploy`.
+
+## Запуск тестов
+
+Нужны Go 1.27 и PostgreSQL. Тесты создают временные схемы со случайными именами и удаляют их после выполнения. Тесты запускают HTTP-серверы локально. Внешние сервисы не нужны.
+
+```sh
+docker run --rm -d --name access-test-db -p 127.0.0.1:55432:5432 \
+  -e POSTGRES_PASSWORD=local-test -e POSTGRES_DB=access_test postgres:16
+until docker exec access-test-db pg_isready -U postgres -d access_test; do sleep 1; done
+export TEST_DATABASE_URL='postgres://postgres:local-test@127.0.0.1:55432/access_test?sslmode=disable'
+make integration
+docker stop access-test-db
+```
+
+`make test` запускает все пакеты. Без `TEST_DATABASE_URL` интеграционные тесты пропускаются. `make integration` требует URL и включает race detector. `make gen` обновляет код из SQL и OpenAPI. Для проверки перед коммитом есть `make format`, `make lint` и `make build`.
