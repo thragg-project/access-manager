@@ -1,0 +1,6 @@
+.git
+.env
+certs
+*.key
+*.pem
+coverage.out

@@ -1,0 +1,10 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ./extra-resources/access-manager-system.Namespace.yaml
+  - ./resources/access-manager-migrate.access-manager.Job.yaml
+  - ./resources/access-manager.access-manager.Deployment.yaml
+  - ./resources/access-manager-relay.access-manager-system.Deployment.yaml
+  - ./resources/access-manager-relay.access-manager-system.PodMonitor.yaml
+  - ./resources/access-manager.access-manager.Service.yaml

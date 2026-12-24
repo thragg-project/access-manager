@@ -1,0 +1,8 @@
+package: internalapi
+generate:
+  echo-server: true
+  embedded-spec: true
+  models: true
+import-mapping:
+  openapi.yml: github.com/thragg-project/access-manager/internal/server/gen
+output: internal/server/gen/internalapi/api.gen.go

@@ -1,0 +1,4 @@
+package: gen
+generate:
+  echo-server: true
+output: internal/server/gen/server.gen.go

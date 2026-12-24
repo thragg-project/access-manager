@@ -1,0 +1,102 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: access-manager
+  namespace: access-manager-system
+  labels:
+    app.kubernetes.io/name: access-manager-system
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: access-manager-system
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: access-manager-system
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: access-manager
+          image: access-manager-image
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            runAsNonRoot: true
+          envFrom:
+            - configMapRef:
+                name: access-manager-config
+          env:
+            - name: LOGGER_LEVEL
+              value: info
+            - name: SERVER_HOST
+              value: 0.0.0.0
+            - name: SERVER_API_PORT
+              value: "8000"
+            - name: SERVER_INTERNAL_PORT
+              value: "8001"
+            - name: SERVER_HEALTHCHECK_PORT
+              value: "8081"
+            - name: POSTGRES_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: access-manager-postgres
+                  key: host
+            - name: POSTGRES_PORT
+              valueFrom:
+                secretKeyRef:
+                  name: access-manager-postgres
+                  key: port
+            - name: POSTGRES_DATABASE
+              valueFrom:
+                secretKeyRef:
+                  name: access-manager-postgres
+                  key: database
+            - name: POSTGRES_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: access-manager-postgres
+                  key: username
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: access-manager-postgres
+                  key: password
+          ports:
+            - name: api
+              containerPort: 8000
+              protocol: TCP
+            - name: internal
+              containerPort: 8001
+              protocol: TCP
+            - name: healthcheck
+              containerPort: 8081
+              protocol: TCP
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: healthcheck
+            periodSeconds: 10
+            failureThreshold: 3
+            timeoutSeconds: 2
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: healthcheck
+            periodSeconds: 10
+            initialDelaySeconds: 5
+            failureThreshold: 3
+            timeoutSeconds: 2
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi

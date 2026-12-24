@@ -1,0 +1,46 @@
+asyncapi: 3.0.0
+info:
+  title: Access Manager events
+  version: 1.0.0
+channels:
+  principal:
+    address: access-manager.principal
+    messages:
+      created:
+        $ref: '#/components/messages/PrincipalCreated'
+operations:
+  publishPrincipalCreated:
+    action: send
+    channel:
+      $ref: '#/channels/principal'
+components:
+  messages:
+    PrincipalCreated:
+      name: principal.created
+      summary: Human principal created. Consumers upsert the profile by principal_id.
+      headers:
+        type: object
+        required: [id, type, headers]
+        properties:
+          id:
+            type: string
+            format: uuid
+          type:
+            type: string
+            const: created
+          headers:
+            type: string
+      payload:
+        type: string
+        contentMediaType: application/json
+        description: JSON string encoded by GoBoX v0.0.1. Kafka key is the principal UUID.
+        x-decoded-payload:
+          $ref: '#/components/schemas/PrincipalCreated'
+  schemas:
+    PrincipalCreated:
+      type: object
+      required: [principal_id]
+      properties:
+        principal_id:
+          type: string
+          format: uuid

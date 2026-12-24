@@ -1,0 +1,366 @@
+openapi: 3.0.3
+info:
+  title: Thragg Access Manager · Internal API
+  version: 1.0.0
+  description: >-
+    Port 8001 for trusted services. Only the gateway may resolve principals, on port 8000.
+    Restrict writes to the owning workload for each resource type. Only a successful
+    permission check with an explicit allow grants access.
+servers:
+  - url: /internal/v1
+paths:
+  /organizations/{organizationId}/resources/{resourceType}/bindings:
+    post:
+      operationId: createResourceBinding
+      tags:
+        - Bindings
+      description: Only the resource owner may assert the organization and authenticated actor.
+      parameters:
+        - name: resourceType
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[a-z][a-z0-9_-]{0,63}$'
+        - name: X-Actor-Id
+          in: header
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: organizationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'openapi.yml#/components/schemas/BindingInput'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yml#/components/schemas/Binding'
+        default:
+          description: Request failed. Callers must deny access on any error.
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yml#/components/schemas/Error'
+  /organizations/{organizationId}/resources/{resourceType}/bindings/{bindingId}:
+    put:
+      operationId: updateResourceBinding
+      tags:
+        - Bindings
+      description: Only the resource owner may assert the organization and authenticated actor.
+      parameters:
+        - name: resourceType
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[a-z][a-z0-9_-]{0,63}$'
+        - name: X-Actor-Id
+          in: header
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: organizationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: bindingId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: 'openapi.yml#/components/schemas/RoleChange'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yml#/components/schemas/Binding'
+        default:
+          description: Request failed. Callers must deny access on any error.
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yml#/components/schemas/Error'
+    delete:
+      operationId: deleteResourceBinding
+      tags:
+        - Bindings
+      description: Only the resource owner may assert the organization and authenticated actor.
+      parameters:
+        - name: resourceType
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[a-z][a-z0-9_-]{0,63}$'
+        - name: X-Actor-Id
+          in: header
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: organizationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: bindingId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Deleted
+        default:
+          description: Request failed. Callers must deny access on any error.
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yml#/components/schemas/Error'
+  /organizations/{organizationId}/members/{principalId}/grants:
+    get:
+      operationId: listActiveGrants
+      tags:
+        - Grants
+      parameters:
+        - name: organizationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: principalId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Active membership assignments. Always use CheckPermission for authorization.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: 'openapi.yml#/components/schemas/Grant'
+        default:
+          description: Request failed. Callers must deny access on any error.
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yml#/components/schemas/Error'
+  /principals/resolve:
+    post:
+      operationId: resolvePrincipal
+      description: Gateway only, on port 8000. Requires X-Identity-Source, X-External-Subject and X-Principal-Kind.
+      tags:
+        - Principals
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yml#/components/schemas/Principal'
+        default:
+          description: Request failed. Callers must deny access on any error.
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yml#/components/schemas/Error'
+  /permissions/check:
+    post:
+      operationId: checkPermission
+      description: The caller verifies object existence and organization before checking a direct grant.
+      tags:
+        - Permissions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Check'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Decision'
+        default:
+          description: Request failed. Callers must deny access on any error.
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yml#/components/schemas/Error'
+  /permissions/batch:
+    post:
+      operationId: batchCheckPermissions
+      description: Independent exact-scope decisions in input order. The caller combines them.
+      tags:
+        - Permissions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Batch'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Decisions'
+        default:
+          description: Request failed. Callers must deny access on any error.
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yml#/components/schemas/Error'
+  /resources/accessible:
+    post:
+      operationId: listAccessibleResources
+      description: Distinct directly granted IDs. The owner filters against its current resources.
+      tags:
+        - Resources
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Lookup'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Resources'
+        default:
+          description: Request failed. Callers must deny access on any error.
+          content:
+            application/json:
+              schema:
+                $ref: 'openapi.yml#/components/schemas/Error'
+components:
+  schemas:
+    Check:
+      type: object
+      additionalProperties: false
+      required:
+        - organization_id
+        - principal_id
+        - resource_type
+        - permission
+        - resource_id
+      properties:
+        organization_id:
+          type: string
+          format: uuid
+        principal_id:
+          type: string
+          format: uuid
+        resource_type:
+          type: string
+          minLength: 1
+          maxLength: 128
+        permission:
+          type: string
+          minLength: 1
+          maxLength: 128
+        resource_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+    Batch:
+      type: object
+      additionalProperties: false
+      required:
+        - checks
+      properties:
+        checks:
+          type: array
+          items:
+            $ref: '#/components/schemas/Check'
+          minItems: 1
+          maxItems: 100
+    Lookup:
+      type: object
+      additionalProperties: false
+      required:
+        - organization_id
+        - principal_id
+        - resource_type
+        - permission
+      properties:
+        organization_id:
+          type: string
+          format: uuid
+        principal_id:
+          type: string
+          format: uuid
+        resource_type:
+          type: string
+          minLength: 1
+          maxLength: 128
+        permission:
+          type: string
+          minLength: 1
+          maxLength: 128
+    Decision:
+      type: object
+      additionalProperties: false
+      required:
+        - allowed
+      properties:
+        allowed:
+          type: boolean
+    Decisions:
+      type: object
+      additionalProperties: false
+      required:
+        - allowed
+      properties:
+        allowed:
+          type: array
+          items:
+            type: boolean
+    Resources:
+      type: object
+      additionalProperties: false
+      required:
+        - resource_ids
+      properties:
+        resource_ids:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 128
